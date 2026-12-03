@@ -1,5 +1,15 @@
 from os import path
+from enum import IntEnum
 import FreeCAD
+
+
+class LinkResult(IntEnum):
+    FCPROJECT_FILE_NOT_FOUND = -1
+    GLOBAL_VARS_FILE_NOT_FOUND = -2
+    LINKING_GLOBAL_VARS_TO_ITSELF = 1
+    ALREADY_LINKED = 2
+    ERROR_WHILE_LINKING = 3
+    LINK_CREATED = 0
 
 
 class FCProject():
@@ -12,6 +22,10 @@ class FCProject():
         self.filePath = filePath
         self.globalVarsFilePath = values.get('GLOBAL_VARS_FILE_PATH')
         self.globalVarsSpreadsheetName = values.get('GLOBAL_VARS_SPREADSHEET_NAME')
+
+
+    def __str__(self) -> str:
+        return 'FCProject: filePath: "' + self.filePath + '", globalVarsFilePath: "' + self.globalVarsFilePath + '", globalVarsSpreadsheetName: "' + self.globalVarsSpreadsheetName + '"'
 
 
     def getFilePath(self) -> str:
@@ -114,7 +128,12 @@ def makeGlobalVarsLink(document: FreeCAD.Document, globalVarsFileAbsolutePath: s
     link.LinkedObject = spreadsheetObject
 
 
-def linkGlobalVarsToDocument(document: FreeCAD.Document) -> None:
+def linkGlobalVarsToDocument(document: FreeCAD.Document) -> LinkResult:
+    """Makes a link to the GlobalVars object as configured in the .FCProject file to the given document.
+
+    Returns LinkResult.
+    """
+
     documentPath: str = document.FileName
     fcproject: FCProject = None
 
@@ -122,26 +141,28 @@ def linkGlobalVarsToDocument(document: FreeCAD.Document) -> None:
         fcproject = fetchFcProject(documentPath)
     except FileNotFoundError as e:
         FreeCAD.Console.PrintLog(e)
-        return
+        return LinkResult.FCPROJECT_FILE_NOT_FOUND
 
     globalVarsFileAbsolutePath = path.normpath(path.join(path.dirname(fcproject.getFilePath()), fcproject.getGlobalVarsFilePath()))
 
     if not path.isfile(globalVarsFileAbsolutePath):
         FreeCAD.Console.PrintWarning('GlobalVars file "' + globalVarsFileAbsolutePath + '" does not exist.')
-        return
+        return LinkResult.GLOBAL_VARS_FILE_NOT_FOUND
 
     if documentPath == globalVarsFileAbsolutePath:
         # do not link GlobalVars to itself
-        return
+        return LinkResult.LINKING_GLOBAL_VARS_TO_ITSELF
 
     if documentHasALinkToGlobalVars(document, globalVarsFileAbsolutePath, fcproject.getGlobalVarsSpreadsheetName()):
         # already linked
-        return
+        return LinkResult.ALREADY_LINKED
 
     try:
         makeGlobalVarsLink(document, globalVarsFileAbsolutePath, fcproject.getGlobalVarsSpreadsheetName())
     except NameError as e:
         FreeCAD.Console.PrintError(e)
-        return
+        return LinkResult.ERROR_WHILE_LINKING
 
     document.recompute()
+
+    return LinkResult.LINK_CREATED
